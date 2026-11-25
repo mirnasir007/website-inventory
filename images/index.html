@@ -1052,20 +1052,27 @@
     }
 
     // ================= DOWNLOAD =================
+    // Folder name always unique hobe (case-insensitive, Windows/Mac unzip e merge hoy na)
     function generateUniqueFolderName(product, folderTracker) {
-      const baseName = cleanFileName(product.title);
+      const tidy = (n) => cleanFileName(n).replace(/[\u0000-\u001f]/g, '').replace(/[\s.]+$/g, '').trim() || "Untitled";
+      const keyOf = (n) => n.normalize('NFC').toLowerCase();
+      const baseName = tidy(product.title);
+      const sku = product.variants?.[0]?.sku ? tidy(product.variants[0].sku) : null;
+
       let finalName = baseName;
-      if (folderTracker.has(baseName)) {
-        const sku = product.variants?.[0]?.sku ? cleanFileName(product.variants[0].sku) : null;
-        if (sku && !folderTracker.has(`${baseName} - ${sku}`)) finalName = `${baseName} - ${sku}`;
-        else {
-          let count = folderTracker.get(baseName) + 1;
-          while (folderTracker.has(`${baseName} - ${count}`)) count++;
-          finalName = `${baseName} - ${count}`;
-          folderTracker.set(baseName, count);
+      if (folderTracker.has(keyOf(finalName))) {
+        finalName = null;
+        if (sku) {
+          const withSku = tidy(`${baseName} - ${sku}`);
+          if (!folderTracker.has(keyOf(withSku))) finalName = withSku;
         }
-      } else folderTracker.set(baseName, 1);
-      folderTracker.set(finalName, 1);
+        if (!finalName) {
+          let count = 2;
+          while (folderTracker.has(keyOf(`${baseName} - ${count}`))) count++;
+          finalName = `${baseName} - ${count}`;
+        }
+      }
+      folderTracker.set(keyOf(finalName), true);
       return finalName;
     }
 
