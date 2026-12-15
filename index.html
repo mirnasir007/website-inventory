@@ -205,6 +205,24 @@
                         </label>
                     </div>
                 </div>
+
+            <div id="adminBulkBar" class="hidden mt-3 p-2 sm:p-3 bg-red-50 border border-red-100 rounded-lg flex flex-wrap gap-2 justify-between items-center">
+                <div class="flex flex-wrap items-center gap-2">
+                    <p class="text-xs font-bold text-red-600 uppercase mr-2"><i class="fa-solid fa-screwdriver-wrench mr-1"></i> Admin</p>
+                    <button onclick="selectAllActive()" class="text-[10px] bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded hover:bg-gray-100 transition-colors font-semibold shadow-sm">
+                        Select All Active
+                    </button>
+                    <button onclick="selectAllMainStock()" class="text-[10px] bg-white border border-blue-300 text-blue-700 px-3 py-1.5 rounded hover:bg-blue-50 transition-colors font-semibold shadow-sm">
+                        Select Main Stock
+                    </button>
+                    <button onclick="clearSelection()" class="text-[10px] bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded hover:bg-gray-100 transition-colors font-semibold shadow-sm">
+                        Clear Selection
+                    </button>
+                </div>
+                <button id="zeroDraftBtn" onclick="executeBulkZero()" class="bg-red-600 text-white text-[10px] font-bold px-4 py-1.5 rounded hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm" disabled>
+                    Bulk Zero Action (<span id="selectedCount">0</span>)
+                </button>
+            </div>
             </div>
         </div>
 
@@ -228,23 +246,6 @@
                 </div>
             </div>
 
-            <div id="adminBulkBar" class="hidden mb-4 p-3 bg-red-50 border border-red-100 rounded-lg flex justify-between items-center max-w-7xl mx-auto">
-                <div class="flex items-center gap-2">
-                    <p class="text-xs font-bold text-red-600 uppercase mr-2"><i class="fa-solid fa-screwdriver-wrench mr-1"></i> Admin</p>
-                    <button onclick="selectAllActive()" class="text-[10px] bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded hover:bg-gray-100 transition-colors font-semibold shadow-sm">
-                        Select All Active
-                    </button>
-                    <button onclick="selectAllMainStock()" class="text-[10px] bg-white border border-blue-300 text-blue-700 px-3 py-1.5 rounded hover:bg-blue-50 transition-colors font-semibold shadow-sm">
-                        Select Main Stock
-                    </button>
-                    <button onclick="clearSelection()" class="text-[10px] bg-white border border-gray-300 text-gray-700 px-3 py-1.5 rounded hover:bg-gray-100 transition-colors font-semibold shadow-sm">
-                        Clear Selection
-                    </button>
-                </div>
-                <button id="zeroDraftBtn" onclick="executeBulkZero()" class="bg-red-600 text-white text-[10px] font-bold px-4 py-1.5 rounded hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm" disabled>
-                    Bulk Zero Action (<span id="selectedCount">0</span>)
-                </button>
-            </div>
 
             <div id="initialState" class="text-center py-24">
                 <div class="bg-white p-8 rounded-2xl shadow-sm inline-block border border-gray-100 mx-4">
@@ -262,10 +263,10 @@
 
             <div id="productGrid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 hidden"></div>
             
-            <div id="loadMoreContainer" class="hidden text-center mt-8 pb-10">
-                <button onclick="loadMoreProducts()" class="bg-white border border-gray-300 text-gray-700 text-sm font-semibold px-6 py-2 rounded-full hover:bg-gray-50 shadow-sm transition-all">
-                    Load More <i class="fa-solid fa-arrow-down ml-1"></i>
-                </button>
+            <div id="loadMoreContainer" class="hidden text-center mt-6 pb-10">
+                <div id="loadMoreSpinner" class="inline-flex items-center gap-2 text-xs text-gray-500 font-semibold">
+                    <div class="loader" style="width:18px;height:18px;border-width:2px;margin:0;"></div> Loading more...
+                </div>
             </div>
 
             <div id="emptyState" class="hidden text-center py-16">
@@ -473,6 +474,7 @@
         let searchDebounceTimer = null;
         let lastCursor = null; 
         let hasMoreProducts = false;
+        let isLoadingMore = false;
         let selectedCollectionId = "";
         let notificationInterval = null;
         let currentReadData = { lastRead: 0, reads: [] };
@@ -950,7 +952,7 @@ if (type === 'branch') {
                 document.getElementById('initialState').classList.add('hidden');
                 document.getElementById('loadMoreContainer').classList.add('hidden');
                 toggleLoading(true, "Searching...");
-            } else { document.querySelector('#loadMoreContainer button').innerText = "Loading..."; }
+            } else { isLoadingMore = true; }
 
             try {
                 let sortValue = document.getElementById('sortFilter').value;
@@ -975,7 +977,7 @@ if (type === 'branch') {
                     renderProducts();
                 } else { if(!cursor) { products = []; renderProducts(); } }
             } catch (e) { console.error(e); } 
-            finally { toggleLoading(false); document.querySelector('#loadMoreContainer button').innerHTML = 'Load More <i class="fa-solid fa-arrow-down ml-1"></i>'; }
+            finally { toggleLoading(false); isLoadingMore = false; }
         }
 
         document.getElementById('sortFilter').addEventListener('change', () => {
@@ -1023,7 +1025,29 @@ if (type === 'branch') {
             document.getElementById('adminBulkBar').classList.add('hidden');
             showToast("Reset");
         }
-        function loadMoreProducts() { if (hasMoreProducts && lastCursor) { performSearch(document.getElementById('searchInput').value, selectedCollectionId, lastCursor); } }
+        function loadMoreProducts() {
+            if (isLoadingMore || !hasMoreProducts || !lastCursor) return;
+            performSearch(document.getElementById('searchInput').value, selectedCollectionId, lastCursor);
+        }
+
+        // --- AUTO LOAD ON SCROLL ---
+        let scrollObserver = null;
+        function setupAutoLoad() {
+            const sentinel = document.getElementById('loadMoreContainer');
+            if (!sentinel || !('IntersectionObserver' in window)) return;
+            scrollObserver = new IntersectionObserver((entries) => {
+                if (entries.some(e => e.isIntersecting)) loadMoreProducts();
+            }, { rootMargin: '400px 0px' });
+            scrollObserver.observe(sentinel);
+        }
+        function recheckAutoLoad() {
+            // re-observe so the callback fires again if the sentinel is still visible after new items render
+            const sentinel = document.getElementById('loadMoreContainer');
+            if (!scrollObserver || !sentinel) return;
+            scrollObserver.unobserve(sentinel);
+            scrollObserver.observe(sentinel);
+        }
+        setupAutoLoad();
         function toggleLoading(show, text = "Loading...") {
             const loader = document.getElementById('loadingState');
             const grid = document.getElementById('productGrid');
@@ -1157,7 +1181,7 @@ if (type === 'branch') {
     ${variantBreakdownHtml}${committedHtml}<div class="flex gap-2 mt-3 pt-3 border-t border-gray-100"><button onclick="openModal('${product.id}')" class="flex-1 bg-gray-900 text-white text-xs font-bold uppercase tracking-wide py-2 rounded hover:bg-gray-700 transition-colors">Manage</button><button onclick="confirmSingleSold('${product.id}')" ${soldBtnDisabled} class="bg-red-600 text-white text-xs font-bold uppercase tracking-wide px-3 py-2 rounded transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-red-700"><i class="fa-solid fa-bolt"></i> Sold</button></div></div></div>`;
                 grid.appendChild(card);
             });
-            if (hasMoreProducts) { loadMoreBtn.classList.remove('hidden'); } else { loadMoreBtn.classList.add('hidden'); }
+            if (hasMoreProducts) { loadMoreBtn.classList.remove('hidden'); recheckAutoLoad(); } else { loadMoreBtn.classList.add('hidden'); }
         }
 
         function getProductStatus(product) {
